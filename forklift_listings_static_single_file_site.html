@@ -1,0 +1,263 @@
+<!--
+Forklift Listings - Single-file static website
+Features:
+- Add / edit / delete forklift listings via browser (Admin UI)
+- Stores data (including uploaded images as base64) in browser localStorage
+- Search, filter by brand, fuel type, and year range
+- Export / Import JSON to move data between devices or backup
+- Contact button opens mailto: with subject and listing details
+- No server required — host on GitHub Pages or open locally in browser
+
+How to use:
+1. Save this file as `index.html`.
+2. Open in a browser. Use the "Admin: Add Listing" form to create listings.
+3. Images are stored in localStorage as base64; keep backups with Export.
+4. To publish online for free: push to a GitHub repo and enable GitHub Pages, or upload to Netlify/Vercel.
+
+Limitations:
+- Image data can make localStorage large; keep images reasonably small.
+- No user accounts — anyone who opens this page in your browser can manage listings.
+
+Want: I can adapt this into a WordPress-ready JSON format or a hosted solution later.
+-->
+
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Forklifts For Sale — Listings</title>
+  <style>
+    :root{--accent:#0b74de;--muted:#666}
+    body{font-family:Inter,system-ui,Segoe UI,Roboto,"Helvetica Neue",Arial;margin:0;background:#f6f8fb;color:#111}
+    header{background:white;padding:18px 20px;display:flex;align-items:center;justify-content:space-between;box-shadow:0 1px 0 rgba(0,0,0,0.05)}
+    h1{margin:0;font-size:20px}
+    .container{max-width:1100px;margin:22px auto;padding:0 16px}
+    .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:16px}
+    .card{background:white;border-radius:10px;padding:12px;box-shadow:0 6px 18px rgba(17,24,39,0.06)}
+    .card img{width:100%;height:160px;object-fit:cover;border-radius:8px}
+    .meta{display:flex;justify-content:space-between;align-items:center;margin-top:8px}
+    .price{font-weight:700;color:var(--accent)}
+    .muted{color:var(--muted);font-size:13px}
+    .btn{background:var(--accent);color:white;padding:8px 12px;border-radius:8px;border:0;cursor:pointer}
+    .btn.ghost{background:transparent;color:var(--accent);border:1px solid rgba(11,116,222,0.15)}
+    .filters{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}
+    .input,textarea,select{padding:8px;border-radius:8px;border:1px solid #e2e8f0;width:100%;box-sizing:border-box}
+    form.grid-2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+    .admin{background:white;padding:12px;border-radius:10px;box-shadow:0 6px 18px rgba(17,24,39,0.04);margin-bottom:16px}
+    footer{margin:40px 0;text-align:center;color:var(--muted)}
+    /* modal */
+    .modal-back{position:fixed;inset:0;background:rgba(2,6,23,0.5);display:none;align-items:center;justify-content:center;padding:20px}
+    .modal{background:white;border-radius:12px;max-width:900px;width:100%;max-height:90vh;overflow:auto;padding:18px}
+    .images-row{display:flex;gap:8px;overflow-x:auto;margin-top:8px}
+    .thumb{width:160px;height:120px;object-fit:cover;border-radius:8px}
+    .controls{display:flex;gap:8px;align-items:center}
+    .small{font-size:13px;padding:6px 8px}
+    .danger{background:#ff4d4f;color:white}
+    @media(max-width:700px){form.grid-2{grid-template-columns:1fr} .card img{height:140px}}
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Forklifts For Sale</h1>
+    <div style="display:flex;gap:8px;align-items:center">
+      <button id="exportBtn" class="btn ghost small">Export JSON</button>
+      <button id="importBtn" class="btn small">Import JSON</button>
+      <button id="clearBtn" class="btn small danger">Clear All</button>
+    </div>
+  </header>
+
+  <main class="container">
+    <section class="admin">
+      <strong>Admin — Add a Listing</strong>
+      <p class="muted">This is a simple browser-based admin. Data is saved in your browser storage. Use Export to backup.</p>
+      <form id="listingForm">
+        <div class="grid-2">
+          <div>
+            <label>Title <input required name="title" class="input" placeholder="e.g. Toyota 3,000 lb" /></label>
+            <label>Price <input required name="price" class="input" placeholder="e.g. 12,500" /></label>
+            <label>Brand <input name="brand" class="input" placeholder="e.g. Toyota" /></label>
+            <label>Year <input name="year" class="input" placeholder="e.g. 2018" /></label>
+          </div>
+          <div>
+            <label>Capacity (lbs) <input name="capacity" class="input" placeholder="e.g. 3000" /></label>
+            <label>Fuel Type <select name="fuel" class="input"><option value="Diesel">Diesel</option><option value="Electric">Electric</option><option value="Gas/LPG">Gas/LPG</option></select></label>
+            <label>Location <input name="location" class="input" placeholder="City, State" /></label>
+            <label>Contact email <input name="contact" class="input" placeholder="you@company.com" /></label>
+          </div>
+        </div>
+        <label style="display:block;margin-top:8px">Description <textarea name="desc" rows="3" class="input" placeholder="Write details, maintenance history, hours, etc"></textarea></label>
+        <label style="display:block;margin-top:8px">Photos (up to 6) <input type="file" accept="image/*" id="imagesInput" multiple /></label>
+        <div style="display:flex;gap:8px;margin-top:10px">
+          <button class="btn" type="submit">Add Listing</button>
+          <button id="clearForm" type="button" class="btn ghost">Reset Form</button>
+        </div>
+      </form>
+    </section>
+
+    <section>
+      <div style="display:flex;justify-content:space-between;align-items:center">
+        <div style="flex:1;margin-right:12px">
+          <input id="search" placeholder="Search title, brand, location" class="input" />
+        </div>
+        <div style="width:220px">
+          <select id="filterFuel" class="input"><option value="">All fuel types</option><option>Diesel</option><option>Electric</option><option>Gas/LPG</option></select>
+        </div>
+      </div>
+      <div class="filters">
+        <label class="muted small">Price under: <input id="priceMax" placeholder="e.g. 20000" class="input" style="width:140px" /></label>
+        <label class="muted small">Year after: <input id="yearMin" placeholder="e.g. 2015" class="input" style="width:140px" /></label>
+      </div>
+      <div id="listings" class="grid"></div>
+    </section>
+
+    <footer>Made with ❤️ — open-source single-file site. Export your data before clearing or switching browsers.</footer>
+  </main>
+
+  <!-- modal -->
+  <div id="modalBack" class="modal-back"><div class="modal" role="dialog" aria-modal="true">
+    <div style="display:flex;justify-content:space-between;align-items:center">
+      <h3 id="modalTitle">Title</h3>
+      <div class="controls"><button id="editBtn" class="btn ghost small">Edit</button><button id="deleteBtn" class="btn small danger">Delete</button><button id="closeModal" class="btn ghost small">Close</button></div>
+    </div>
+    <div id="modalBody"></div>
+  </div></div>
+
+  <input id="importFile" type="file" accept="application/json" style="display:none" />
+
+  <script>
+    // Simple listing manager using localStorage
+    const STORAGE_KEY = 'forklift_listings_v1'
+    let listings = JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]')
+
+    // Helpers
+    const $ = id=>document.getElementById(id)
+    function save(){ localStorage.setItem(STORAGE_KEY, JSON.stringify(listings)) }
+
+    function renderList(){
+      const container = $('listings'); container.innerHTML=''
+      const q = $('search').value.toLowerCase(); const fuel = $('filterFuel').value; const priceMax = parseFloat($('priceMax').value)||Infinity; const yearMin = parseInt($('yearMin').value)||-Infinity
+      const filtered = listings.filter(l=>{
+        if(fuel && l.fuel!==fuel) return false
+        if(l.price && parseFloat(l.price) > priceMax) return false
+        if(l.year && parseInt(l.year) < yearMin) return false
+        if(q){ const hay = (l.title+' '+l.brand+' '+(l.location||'')+' '+(l.desc||'')).toLowerCase(); return hay.includes(q) }
+        return true
+      })
+      if(filtered.length===0) container.innerHTML='<div class="muted">No listings yet. Add one above.</div>'
+      filtered.forEach((l,idx)=>{
+        const card = document.createElement('div'); card.className='card'
+        const img = document.createElement('img'); img.src = l.images && l.images[0] ? l.images[0] : 'data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="600" height="400"><rect width="100%" height="100%" fill="%23e8eef8"/><text x="50%" y="50%" dominant-baseline="middle" text-anchor="middle" fill="%239bb0d6" font-size="20">No+image</text></svg>'
+        card.appendChild(img)
+        const title = document.createElement('div'); title.style.marginTop='8px'; title.innerHTML = `<strong>${escapeHtml(l.title||'Untitled')}</strong><div class="muted">${escapeHtml(l.brand||'')}</div>`
+        card.appendChild(title)
+        const meta = document.createElement('div'); meta.className='meta'
+        meta.innerHTML = `<div class="muted">${escapeHtml(l.year||'')} • ${escapeHtml(l.fuel||'')}</div><div class="price">$${escapeHtml(l.price||'0')}</div>`
+        card.appendChild(meta)
+        const btns = document.createElement('div'); btns.style.marginTop='8px'; btns.style.display='flex'; btns.style.gap='8px'
+        const view = document.createElement('button'); view.className='btn small'; view.textContent='View'; view.onclick = ()=>openModal(idx)
+        btns.appendChild(view)
+        const quick = document.createElement('button'); quick.className='btn ghost small'; quick.textContent='Contact'; quick.onclick = ()=>contactSeller(l)
+        btns.appendChild(quick)
+        card.appendChild(btns)
+        container.appendChild(card)
+      })
+    }
+
+    function contactSeller(l){
+      const email = l.contact || ''
+      const subject = encodeURIComponent('Inquiry about: '+(l.title||'Forklift listing'))
+      const body = encodeURIComponent(`Hi, I'm interested in your listing:\n\n${l.title}\nPrice: $${l.price}\nLocation: ${l.location||''}\n\nPlease contact me.`)
+      if(email) window.location.href = `mailto:${email}?subject=${subject}&body=${body}`
+      else alert('No contact email provided for this listing. You can edit the listing to add one.')
+    }
+
+    function escapeHtml(str){ return String(str||'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;') }
+
+    // Modal
+    let currentIndex = null
+    function openModal(i){ currentIndex = i; const l = listings[i]; $('modalTitle').textContent = l.title; const b = $('modalBody'); b.innerHTML = ''
+      const price = document.createElement('div'); price.innerHTML = `<strong class="price">$${escapeHtml(l.price||'0')}</strong> <span class="muted">• ${escapeHtml(l.brand||'')} • ${escapeHtml(l.year||'')}</span>`
+      b.appendChild(price)
+      const desc = document.createElement('p'); desc.textContent = l.desc||''; b.appendChild(desc)
+      const info = document.createElement('div'); info.className='muted'; info.textContent = `Capacity: ${l.capacity||''} lbs • Fuel: ${l.fuel||''} • Location: ${l.location||''}`; b.appendChild(info)
+      if(l.images && l.images.length){ const row = document.createElement('div'); row.className='images-row'; l.images.forEach(src=>{ const im = document.createElement('img'); im.src=src; im.className='thumb'; row.appendChild(im) }); b.appendChild(row) }
+      $('modalBack').style.display='flex'
+    }
+    $('closeModal').addEventListener('click',()=>{$('modalBack').style.display='none'})
+    $('modalBack').addEventListener('click',e=>{ if(e.target===$('modalBack')) $('modalBack').style.display='none' })
+
+    $('deleteBtn').addEventListener('click',()=>{
+      if(currentIndex===null) return
+      if(!confirm('Delete this listing?')) return
+      listings.splice(currentIndex,1); save(); renderList(); $('modalBack').style.display='none'
+    })
+
+    // Add listing
+    $('listingForm').addEventListener('submit', async (ev)=>{
+      ev.preventDefault()
+      const f = new FormData(ev.target)
+      const obj = Object.fromEntries(f.entries())
+      obj.images = await readImages()
+      listings.unshift(obj)
+      save(); renderList(); ev.target.reset(); alert('Listing added — remember to Export JSON to backup')
+    })
+
+    function readImages(){ return new Promise(resolve=>{
+      const input = document.getElementById('imagesInput'); const files = Array.from(input.files).slice(0,6)
+      if(files.length===0) return resolve([])
+      const out = []
+      let i=0
+      files.forEach(file=>{
+        const reader = new FileReader(); reader.onload = e=>{ out.push(e.target.result); i++; if(i===files.length) resolve(out) }
+        reader.readAsDataURL(file)
+      })
+    }) }
+
+    $('clearForm').addEventListener('click',()=>{ $('listingForm').reset(); document.getElementById('imagesInput').value=null })
+
+    // Filters
+    ['search','filterFuel','priceMax','yearMin'].forEach(id=>$(id).addEventListener('input',renderList))
+
+    // Export / Import
+    $('exportBtn').addEventListener('click',()=>{
+      const blob = new Blob([JSON.stringify(listings, null, 2)],{type:'application/json'})
+      const url = URL.createObjectURL(blob); const a = document.createElement('a'); a.href=url; a.download='forklift_listings.json'; document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(url)
+    })
+    $('importBtn').addEventListener('click',()=>$('importFile').click())
+    $('importFile').addEventListener('change',async (e)=>{
+      const f = e.target.files[0]; if(!f) return
+      const text = await f.text(); try{ const data = JSON.parse(text); if(!Array.isArray(data)) throw new Error('Invalid format'); listings = data; save(); renderList(); alert('Imported OK') }catch(err){ alert('Import failed: '+err.message) }
+    })
+
+    $('clearBtn').addEventListener('click',()=>{
+      if(!confirm('Clear all listings from this browser? This cannot be undone without an export.')) return
+      listings = []; save(); renderList()
+    })
+
+    // Edit flow (basic) — reuse form to edit
+    $('editBtn').addEventListener('click',()=>{
+      if(currentIndex===null) return
+      const l = listings[currentIndex]
+      // populate form
+      const form = $('listingForm')
+      form.title.value = l.title || ''
+      form.price.value = l.price || ''
+      form.brand.value = l.brand || ''
+      form.year.value = l.year || ''
+      form.capacity.value = l.capacity || ''
+      form.fuel.value = l.fuel || ''
+      form.location.value = l.location || ''
+      form.contact.value = l.contact || ''
+      form.desc.value = l.desc || ''
+      $('modalBack').style.display='none'
+      // delete old entry
+      listings.splice(currentIndex,1); save(); renderList()
+      window.scrollTo({top:0,behavior:'smooth'})
+    })
+
+    // init
+    renderList()
+  </script>
+</body>
+</html>
